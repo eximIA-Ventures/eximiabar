@@ -23,9 +23,16 @@ public struct OAuthUsageResponse: Decodable, Sendable, Equatable {
     /// Anthropic probe field — decoded then discarded (AC6).
     public let iguanaNecktie: OAuthUsageWindow?
     public let extraUsage: OAuthExtraUsage?
+    /// The server's `limits[]` array. Per-model weekly caps (Fable, Opus…) live here as
+    /// `kind == "weekly_scoped"` rows, with no dedicated `seven_day_<model>` key. Rows that do not
+    /// decode are dropped, never fatal.
+    public let limits: [OAuthScopedLimit]
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: DynamicCodingKey.self)
+        self.limits = DynamicCodingKey(stringValue: "limits")
+            .flatMap { try? container.decodeIfPresent([LossyLimit].self, forKey: $0) }?
+            .compactMap(\.value) ?? []
         self.fiveHour = Self.decodeWindow(in: container, keys: ["five_hour"])
         self.sevenDay = Self.decodeWindow(in: container, keys: ["seven_day"])
         self.sevenDayOAuthApps = Self.decodeWindow(in: container, keys: ["seven_day_oauth_apps"])
@@ -100,6 +107,48 @@ struct DynamicCodingKey: CodingKey {
 
     init?(intValue _: Int) {
         nil
+    }
+}
+
+/// One row of `limits[]`: `{ kind, group, percent, resets_at, scope: { model: { display_name } } }`.
+public struct OAuthScopedLimit: Decodable, Sendable, Equatable {
+    public let kind: String?
+    public let percent: Double?
+    public let resetsAt: String?
+    /// `scope.model.display_name` (e.g. "Fable"); `nil` for unscoped rows such as `weekly_all`.
+    public let modelName: String?
+
+    private struct Scope: Decodable { let model: Model?
+        struct Model: Decodable { let displayName: String?
+            enum CodingKeys: String, CodingKey { case displayName = "display_name" }
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, percent, scope; case resetsAt = "resets_at" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try? c.decodeIfPresent(String.self, forKey: .kind)
+        self.percent = try? c.decodeIfPresent(Double.self, forKey: .percent)
+        self.resetsAt = try? c.decodeIfPresent(String.self, forKey: .resetsAt)
+        self.modelName = (try? c.decodeIfPresent(Scope.self, forKey: .scope))?.model?.displayName
+    }
+}
+
+/// Wraps one `limits[]` element so a row with an unexpected shape becomes `nil` instead of
+/// failing the whole response.
+private struct LossyLimit: Decodable {
+    let value: OAuthScopedLimit?
+    init(from decoder: Decoder) throws { self.value = try? OAuthScopedLimit(from: decoder) }
+}
+
+public extension OAuthUsageResponse {
+    /// The weekly window of one model from `limits[]`, matched on `display_name` ignoring case.
+    func scopedWindow(model: String) -> OAuthUsageWindow? {
+        guard let row = self.limits.first(where: {
+            $0.kind == "weekly_scoped" && $0.modelName?.caseInsensitiveCompare(model) == .orderedSame
+        }), let percent = row.percent else { return nil }
+        return OAuthUsageWindow(utilization: percent, resetsAt: row.resetsAt)
     }
 }
 

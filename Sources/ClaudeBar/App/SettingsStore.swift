@@ -646,14 +646,14 @@ final class SettingsStore {
         guard !isLoading else { return }
         saveTask?.cancel()
         let snapshot = persistedSnapshot()
-        let defaults = self.defaults
-        saveTask = Task {
+        // Off the hot path: debounce, then write the coalesced snapshot off the main actor.
+        // `UserDefaults` is documented thread-safe, so the cross-actor capture is safe — and Swift
+        // 6.4 only accepts it spelled `nonisolated(unsafe)` (plain `let` fails to compile).
+        nonisolated(unsafe) let defaults = self.defaults
+        saveTask = Task.detached(priority: .utility) {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            // Off the hot path: write the coalesced snapshot. `UserDefaults` is thread-safe.
-            await Task.detached(priority: .utility) {
-                snapshot.write(to: defaults)
-            }.value
+            snapshot.write(to: defaults)
         }
     }
 

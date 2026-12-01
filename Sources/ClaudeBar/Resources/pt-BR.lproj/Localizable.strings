@@ -507,3 +507,5 @@
 "dashboard.projects.col.share" = "%";
 "dashboard.projects.col.cumulative" = "% acum.";
 "dashboard.models.sub.cost" = "Ordenado pelo custo estimado. A rosca e a tabela seguem a mesma ordem.";
+
+"error.no_credentials" = "Nenhuma credencial do Claude Code foi lida. Faça login com `claude` e confira se Ajustes › Claude › \"Evitar prompts do Keychain\" está LIGADO. (Plano B pela CLI: %@)";

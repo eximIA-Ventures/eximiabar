@@ -509,3 +509,5 @@
 "dashboard.projects.col.share" = "%";
 "dashboard.projects.col.cumulative" = "Cum. %";
 "dashboard.models.sub.cost" = "Ordered by estimated cost. The donut and the table share the same order.";
+
+"error.no_credentials" = "No Claude Code credentials were read. Sign in with `claude`, and make sure Settings › Claude › \"Avoid keychain prompts\" is ON. (CLI fallback: %@)";

@@ -176,14 +176,20 @@ struct LiveUsageProvider: Sendable {
             let cost = await scanCost()
             switch result {
             case let .success(usage):
+                // Share the reading with local tools (terminal status line…); percentages only.
+                UsageExport.write(usage)
                 return DisplaySnapshot.from(usage, cost: cost, isRefreshing: false)
             case let .failure(error):
                 log.error("fetch failed: \(error.message, privacy: .public)")
+                // No credential to read and the CLI fallback failed too: say WHY, instead of leaking
+                // the fallback's own `cliTimeout`. Typical cause: "Avoid keychain prompts" is OFF,
+                // which since 2.7.0 means the Keychain is not read at all.
+                let shown = hasOAuth ? error : UsageError.networkError(L("error.no_credentials", error.message))
                 // Return the error-only sentinel — NEVER fabricate `0%` windows here. `AppState`
                 // merges this error onto the last good snapshot, preserving Session/Weekly and just
                 // appending the error line + marking the data stale (EXB rate-limit fix). Folding the
                 // fresh local cost in keeps the cost estimate live even on a usage failure (AC10).
-                return DisplaySnapshot.errorOnly(error).mergingCost(cost)
+                return DisplaySnapshot.errorOnly(shown).mergingCost(cost)
             }
         }
 

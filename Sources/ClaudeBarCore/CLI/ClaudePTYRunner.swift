@@ -47,11 +47,27 @@ public final class ClaudePTYRunner: @unchecked Sendable {
         public let send: String
         /// When true, finishing this step's send marks the run as "ready to settle and exit".
         public let isTerminal: Bool
+        /// Fire only once the child has printed something and then gone quiet for this long. A TUI
+        /// is not ready for input the moment it spawns — keystrokes sent before its first render
+        /// are swallowed. 0 = no idle requirement.
+        public let idleSeconds: TimeInterval
+        /// Fire only this long after the step just before it in the list fired (never before). Lets a
+        /// command be typed first and submitted by a separate Enter: sent in the same write, the
+        /// Enter is taken as part of a paste and never submits. 0 = no pause.
+        public let pauseBefore: TimeInterval
 
-        public init(whenSees: String, send: String, isTerminal: Bool = false) {
+        public init(
+            whenSees: String,
+            send: String,
+            isTerminal: Bool = false,
+            idleSeconds: TimeInterval = 0,
+            pauseBefore: TimeInterval = 0)
+        {
             self.whenSees = whenSees
             self.send = send
             self.isTerminal = isTerminal
+            self.idleSeconds = idleSeconds
+            self.pauseBefore = pauseBefore
         }
     }
 
@@ -219,6 +235,8 @@ public final class ClaudePTYRunner: @unchecked Sendable {
         var firedSteps = Set<Int>()
         var sawTerminalStep = false
         var terminalStepFiredAt: Date?
+        var lastByteAt = Date()
+        var stepFiredAt: [Int: Date] = [:]
 
         let deadline = Date().addingTimeInterval(timeout)
         var readBuf = [UInt8](repeating: 0, count: 8192)
@@ -228,6 +246,7 @@ public final class ClaudePTYRunner: @unchecked Sendable {
                 let n = read(masterFD, &readBuf, readBuf.count)
                 if n > 0 {
                     buffer.append(contentsOf: readBuf.prefix(n))
+                    lastByteAt = Date()
                     continue
                 }
                 break // EAGAIN (non-blocking, nothing more) or EOF
@@ -280,7 +299,16 @@ public final class ClaudePTYRunner: @unchecked Sendable {
             for (idx, step) in steps.enumerated() where !firedSteps.contains(idx) {
                 let needle = ClaudeStatusProbe.normalizedForLabelSearch(step.whenSees)
                 if needle.isEmpty || normalizedScan.contains(needle) {
+                    let now = Date()
+                    if step.idleSeconds > 0,
+                       buffer.isEmpty || now.timeIntervalSince(lastByteAt) < step.idleSeconds { continue }
+                    // Relative to the step right before this one in the list — not to whichever
+                    // step happened to fire last (a trust-prompt answer must not start the clock).
+                    if step.pauseBefore > 0,
+                       idx == 0 || stepFiredAt[idx - 1].map({ now.timeIntervalSince($0) < step.pauseBefore }) ?? true
+                    { continue }
                     writeToPTY(step.send)
+                    stepFiredAt[idx] = now
                     firedSteps.insert(idx)
                     if step.isTerminal {
                         sawTerminalStep = true

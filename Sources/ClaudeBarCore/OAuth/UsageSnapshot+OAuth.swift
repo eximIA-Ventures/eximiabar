@@ -38,10 +38,11 @@ public extension UsageSnapshot {
         let sonnet = response.sevenDaySonnet.flatMap { Self.window(from: $0, windowMinutes: 10080) }
 
         // Opus — from seven_day_opus, promoted to its own per-model window (EXB redesign #3).
-        let opus = response.sevenDayOpus.flatMap { Self.window(from: $0, windowMinutes: 10080) }
+        let opus = (response.sevenDayOpus ?? response.scopedWindow(model: "Opus")).flatMap { Self.window(from: $0, windowMinutes: 10080) }
 
-        // Fable — from seven_day_fable when present; absent key leaves no window (no 0% placeholder).
-        let fable = response.sevenDayFable.flatMap { Self.window(from: $0, windowMinutes: 10080) }
+        // Fable — `seven_day_fable` when present, else the `weekly_scoped` row of `limits[]` named
+        // "Fable" (what the API actually sends today). Neither → no window (no 0% placeholder).
+        let fable = (response.sevenDayFable ?? response.scopedWindow(model: "Fable")).flatMap { Self.window(from: $0, windowMinutes: 10080) }
 
         // Daily routines — render a 0% window if the key is present but null (AC9).
         let dailyRoutines: RateWindow?

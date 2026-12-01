@@ -708,10 +708,13 @@ extension CostScanner {
         }
 
         // One price lookup per distinct model in the whole scan (was: one per parsed row).
-        var prices: [String: TokenPrice] = [:]
+        var collectedPrices: [String: TokenPrice] = [:]
         for model in models.sorted() {
-            prices[model] = await self.pricing.tokenPrice(model: model)
+            collectedPrices[model] = await self.pricing.tokenPrice(model: model)
         }
+        // Frozen copy: the local `cost` func below captures it, and Swift 6.4 rejects capturing
+        // a `var` that was mutated across `await` ("sending 'prices' risks causing data races").
+        let prices = collectedPrices
         // Cache tokens are priced at their own rates (cache read ≈ 0.1× input, 5-minute cache
         // write = 1.25× input, or the model's published cache price) — the same rule as the popover.
         func cost(_ totals: AnalyticsBucketTotals, _ model: String) -> Double {

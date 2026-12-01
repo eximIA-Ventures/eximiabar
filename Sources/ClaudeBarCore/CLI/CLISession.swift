@@ -139,8 +139,12 @@ public actor CLISession {
             // Trust prompt variants (AC3f). Normalized matching ignores spacing/case.
             ClaudePTYRunner.Step(whenSees: "Do you trust", send: "1\r"),
             ClaudePTYRunner.Step(whenSees: "Yes, proceed", send: "\r"),
-            // Drive into the usage panel.
-            ClaudePTYRunner.Step(whenSees: "", send: "/usage\r"),
+            // Drive into the usage panel. Type the command only after the TUI has rendered and gone
+            // quiet, then submit it with a separate Enter: sent at spawn (or in the same write) the
+            // text just sat in the input box under the slash-command menu and the panel never opened
+            // → every probe ended in `cliTimeout`.
+            ClaudePTYRunner.Step(whenSees: "", send: "/usage", idleSeconds: 1.0),
+            ClaudePTYRunner.Step(whenSees: "", send: "\r", pauseBefore: 1.5),
             // Once the panel has rendered (labels present), close the session.
             ClaudePTYRunner.Step(whenSees: "Current week", send: "/exit\r", isTerminal: true),
         ]
@@ -151,7 +155,8 @@ public actor CLISession {
         [
             ClaudePTYRunner.Step(whenSees: "Do you trust", send: "1\r"),
             ClaudePTYRunner.Step(whenSees: "Yes, proceed", send: "\r"),
-            ClaudePTYRunner.Step(whenSees: "", send: "/status\r"),
+            ClaudePTYRunner.Step(whenSees: "", send: "/status", idleSeconds: 1.0),
+            ClaudePTYRunner.Step(whenSees: "", send: "\r", pauseBefore: 1.5),
             ClaudePTYRunner.Step(whenSees: "Account", send: "/exit\r", isTerminal: true),
         ]
     }
